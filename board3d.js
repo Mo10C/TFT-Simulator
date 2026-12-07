@@ -1038,14 +1038,30 @@ function b3dDispose(g){
     if(n.material){ const ms=Array.isArray(n.material)?n.material:[n.material];
       ms.forEach(mt=>{ if(mt.map&&mt.map.dispose) mt.map.dispose(); if(mt.dispose) mt.dispose(); }); } });
 }
+/* 🔒 ベンチ左の待機枠の目印（半透明の紫の六角形）。駒と一緒に出し入れする */
+function b3dMakeReservePlate(){
+  const grp = new THREE.Group(); grp.userData.b3dReservePlate = true;
+  const geo = new THREE.CylinderGeometry(B3D.R*0.92, B3D.R*0.92, 0.04, 6);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.35, depthWrite: false });
+  const plate = new THREE.Mesh(geo, mat); plate.rotation.y = Math.PI/6; plate.position.y = 0.02;
+  grp.add(plate);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(B3D.R*0.8, B3D.R*0.92, 6), new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI/2; ring.rotation.z = Math.PI/6; ring.position.y = 0.05;
+  grp.add(ring);
+  return grp;
+}
+
 function b3dSync(S, board, bench, boardIcon, champModels, itemIcon){
-  const { boardGroup, slots, pieces } = S;
+  const { boardGroup, pieces } = S;
+  // 🔒 ベンチ左の待機枠（S.reserveSlot / S.reserveUnit）も同じ仕組みで並べる。
+  //    この枠は S.slots に入れないので、駒を置いたり持ち上げたりはできない。
+  const slots = S.reserveSlot ? S.slots.concat([S.reserveSlot]) : S.slots;
 
   // ── 1) 各スロットに「本来あるべき駒」を割り出す
   const want=new Map();
   slots.forEach(h=>{
     const { kind, idx } = h.userData;
-    const src = (kind==='bench') ? bench : board;
+    const src = (kind==='bench') ? bench : (kind==='reserve' ? (S.reserveUnit ? [S.reserveUnit] : []) : board);
     const u = (src && src[idx]) || null;
     if(!u) return;
     const isAnvil = !!u.isAnvil;
@@ -1122,6 +1138,7 @@ function b3dSync(S, board, bench, boardIcon, champModels, itemIcon){
       return;
     }
     const base=b3dMakeBase(u); if(base) g.add(base);   // 台座（空実装なら何も足さない）
+    if(kind==='reserve') g.add(b3dMakeReservePlate());  // 🔒 待機枠の目印
     if(modelUrl && THREE.GLTFLoader){
       const cached = b3dModelCandidates(modelUrl).map(u=>b3dModelCache.get(u)).find(c=>c&&c.gltf);
       if(b3dModelCandidates(modelUrl).every(u=>b3dFailedModels.has(u))){
@@ -1149,7 +1166,9 @@ function b3dSync(S, board, bench, boardIcon, champModels, itemIcon){
   });
 }
 
-function Board3D({ board, bench, boardIcon, itemIcon, champs, champModels, onSlotClick, onPickup, onDropSlot, onCancel, selected, freeView, savedView, viewApi, insets, onDropOutside, onHoverSlot, onDomDrop, markSlots }) {
+function Board3D({ board, bench, reserve, boardIcon, itemIcon, champs, champModels, onSlotClick, onPickup, onDropSlot, onCancel, selected, freeView, savedView, viewApi, insets, onDropOutside, onHoverSlot, onDomDrop, markSlots }) {
+  const reserveRef = useRef3D(reserve || null);   // 🔒 ベンチ左の待機枠の駒（置けない）
+  reserveRef.current = reserve || null;
   const mountRef = useRef3D(null);
   const S = useRef3D(null);
   const cbRef = useRef3D(onSlotClick);
@@ -1291,6 +1310,14 @@ function Board3D({ board, bench, boardIcon, itemIcon, champs, champModels, onSlo
          ここに含めると盤面全体がズレて既定カメラ・アリーナ位置が狂う。 */
       const bb=new THREE.Box3().setFromObject(boardGroup), ctr=new THREE.Vector3(); bb.getCenter(ctr);
       boardGroup.position.set(-ctr.x,0,-ctr.z);
+      // 🔒 ベンチ左の待機枠（遭遇「スターの魅力」の駒など）。位置情報だけ持つ入れ物で、slots には入れない（置けない・掴めない）
+      //    ベンチ真横だと左パネルに隠れるので、ベンチ左端の斜め上（盤面の左下の空き）に置く。
+      //    位置は sim-config.js の reserveSlot3D: { x, z }（六角マス単位のずらし）で調整できる。
+      const reserveSlot = new THREE.Object3D();
+      const rsCfg = (typeof window !== 'undefined' && window.SIM_CONFIG && window.SIM_CONFIG.reserveSlot3D) || {};
+      const reserveX = benchX0 + B3D.HSP*0.55 + (Number(rsCfg.x) || 0) * B3D.HSP;
+      const reserveZ = benchZ - B3D.VSP*1.0 + (Number(rsCfg.z) || 0) * B3D.VSP;
+      reserveSlot.userData = { kind:'reserve', idx:0, x:reserveX, y:-0.06, z:reserveZ };
 
       /* ── 🛡️ 敵陣（奥側の4列）── 見た目だけ。slots に入れないので駒は置けない。
          自陣の列（z = r*VSP）の裏側へ、六角形の並びを崩さないよう続ける。 */
@@ -1370,6 +1397,7 @@ function Board3D({ board, bench, boardIcon, itemIcon, champs, champModels, onSlo
         let n = hit.object;
         while(n && !(n.userData && n.userData.kind !== undefined && n.userData.idx !== undefined)) n = n.parent;
         if(n && n.userData.b3dOutlinePart) return null;
+        if(n && n.userData.kind === 'reserve') return null;   // 🔒 待機枠の駒は掴めない
         return n || null;
       };
       /* モデルに当たればそのマスを、当たらなければ従来どおり足元のマスを返す */
@@ -1515,7 +1543,7 @@ function Board3D({ board, bench, boardIcon, itemIcon, champs, champModels, onSlo
           else b3dFitCamera(S.current);
         } }); ro.observe(mount);
 
-      s={ scene, camera, renderer, controls, boardGroup, hexes, benchSlots, slots, selMarker, freeView:false, onDragOver, onDomDropEv,
+      s={ scene, camera, renderer, controls, boardGroup, hexes, benchSlots, slots, reserveSlot, reserveUnit: reserveRef.current || null, selMarker, freeView:false, onDragOver, onDomDropEv,
          itemLayer, itemDom:new Map(),
          viewSize:{w:W,h:H}, insets:insetsRef.current||{left:0,right:0,top:0,bottom:0}, 
          pieces:new Map(), 
@@ -1544,7 +1572,7 @@ function Board3D({ board, bench, boardIcon, itemIcon, champs, champModels, onSlo
   const markKey = JSON.stringify(markSlots || []);
   useEffect3D(()=>{ if(S.current) b3dApplyMarks(S.current, markSlots); }, [markKey]);
 
-  useEffect3D(()=>{ if(S.current) b3dSync(S.current, board, bench, boardIcon, champModels, itemIcon); }, [board, bench, champModels]);
+  useEffect3D(()=>{ if(S.current){ S.current.reserveUnit = reserve || null; b3dSync(S.current, board, bench, boardIcon, champModels, itemIcon); } }, [board, bench, champModels, reserve]);
 
   // 3D表示を開いたらモデルを先読みしておく
   useEffect3D(()=>{ if(champs && champs.length) b3dPreloadModels(champs, champModels); }, [champs]);

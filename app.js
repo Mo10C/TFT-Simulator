@@ -815,6 +815,7 @@ const ENC_CHAMP_SPECS = {
   kobuko:    { count: 1, cost: 1, star: 2, label: '1コスト★2 を1体' },
   qiyana:    { count: 1, cost: 2, star: 1, label: '2コスト を1体' },
   seraphine: { count: 1, cost: 3, star: 1, label: '3コスト を1体' },
+  leesin:    { count: 1, cost: 5, star: 1, label: '5コスト を1体（おすすめアイテム付き・配置不可）' },
 };
 
 /* ── 🎬 リプレイ履歴の圧縮／復元（サーバー保存用） ──
@@ -6764,7 +6765,9 @@ const handleAugmentPick = (aug, historyContext) => {
                         {(auraTrainingUnit.items||[]).map((it, idx) => (<img key={idx} src={getMetaTFTItemUrl(it)} crossOrigin="anonymous" onError={imgCorsFallback} style={{ width: 11, height: 11, border: `1px solid ${it?.type==='artifact'?'var(--red)':(it?.type==='radiant'?'var(--gold2)':'white')}`, borderRadius: 1 }} />))}
                       </div>
                       <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, display: 'flex', justifyContent: 'center', transform: 'scale(0.75)', transformOrigin: 'bottom' }}><Stars star={auraTrainingUnit.star} /></div>
-                      <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.5)' }}><span style={{ fontSize:14 }}>🔒</span></div>
+                      {auraTrainingUnit.lockedUntil
+                        ? <div style={{ position:'absolute', top:1, right:1, fontSize:9, lineHeight:1, background:'rgba(0,0,0,0.7)', borderRadius:3, padding:'1px 2px' }}>🔒</div>
+                        : <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.5)' }}><span style={{ fontSize:14 }}>🔒</span></div>}
                     </div>
                   )}
 
@@ -7185,7 +7188,7 @@ const handleAugmentPick = (aug, historyContext) => {
           style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', overflow:'hidden', position:'relative' }}
         >
           {use3D ? (
-            <Board3D board={board3D} bench={bench} markSlots={hexMarks3D} boardIcon={boardIcon} champModels={CHAMP_MODELS3D}
+            <Board3D board={board3D} bench={bench} reserve={auraTrainingUnit} markSlots={hexMarks3D} boardIcon={boardIcon} champModels={CHAMP_MODELS3D}
               onSlotClick={handle3DSlotClick} onPickup={handle3DPickup} onDropSlot={handle3DDrop}
               onCancel={handle3DCancel} selected={sel3D} freeView={freeView}
               savedView={savedView3D} viewApi={view3DApi} insets={insets3D}
@@ -7399,17 +7402,23 @@ const handleAugmentPick = (aug, historyContext) => {
               justifyContent:'center', 
               position:'relative',
               marginRight: 4,
-              opacity: 0.8
+              opacity: auraTrainingUnit.lockedUntil ? 1 : 0.8
             }}
             onMouseEnter={(e) => handleMouseEnter(e, auraTrainingUnit)}
             onMouseLeave={handleMouseLeave}
+            title={auraTrainingUnit.lockedUntil ? `${auraTrainingUnit.jaName}（${auraTrainingUnit.lockedUntil}まで配置できません）` : auraTrainingUnit.jaName}
           >
             <img src={boardIcon(auraTrainingUnit.id)} style={{ width:'100%', height:'100%', objectFit:'cover', borderRadius:8, pointerEvents:'none' }} />
             <div style={{ position:'absolute', top:2, left:2, display:'flex', flexDirection:'column', gap:1 }}>
-              {(auraTrainingUnit.items||[]).map((it, idx) => (<img key={idx} src={getMetaTFTItemUrl(it)} style={{ width:12, height:12, border:`1px solid ${it?.type==='artifact'?'var(--red)':(it?.type==='radiant'?'var(--gold2)':'white')}`, borderRadius:2, background:'black' }} />))}
+              {(auraTrainingUnit.items||[]).map((it, idx) => (<img key={idx} src={getMetaTFTItemUrl(it)} title={it?.jaName || ''} style={{ width:16, height:16, border:`1px solid ${it?.type==='artifact'?'var(--red)':(it?.type==='radiant'?'var(--gold2)':'white')}`, borderRadius:2, background:'black' }} />))}
             </div>
             <div style={{ position:'absolute', bottom:2, left:0, right:0 }}><Stars star={auraTrainingUnit.star} /></div>
-            <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.5)', borderRadius: 8 }}><span style={{ fontSize: 20 }}>🔒</span></div>
+            {auraTrainingUnit.lockedUntil ? (
+              /* 💫 遭遇「スターの魅力」: アイテムが見えるよう暗くせず、右上に鍵と解禁ラウンドだけ出す */
+              <div style={{ position:'absolute', top:2, right:2, display:'flex', alignItems:'center', gap:1, padding:'0 3px', borderRadius:4, background:'rgba(0,0,0,0.7)', color:'#fde68a', fontSize:9, fontWeight:900, fontFamily:'Orbitron', lineHeight:'14px' }}>🔒{auraTrainingUnit.lockedUntil}</div>
+            ) : (
+              <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.5)', borderRadius: 8 }}><span style={{ fontSize: 20 }}>🔒</span></div>
+            )}
           </div>
         )}
 

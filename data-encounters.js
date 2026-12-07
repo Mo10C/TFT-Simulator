@@ -45,7 +45,17 @@ const ENCOUNTERS = [
   { id:"kobuko", champ:"コブコ", jaName:"アップグレードスタート", prob:3.8, desc:"★2のチャンピオン1体で試合を開始する。", icon:"⚙️", color:"#7fd0ff", effect: ENC_START_CHAMP(1, 2, (c) => `★★${c.jaName} を獲得！`) },
   { id:"qiyana", champ:"キヤナ", jaName:"コスト2スタート", prob:3.8, desc:"ランダムなコスト2のチャンピオン1体で試合を開始する。", icon:"⭐", color:"#44cc66", effect: ENC_START_CHAMP(2, 1, (c) => `${c.jaName}（コスト2）を獲得！`) },
   { id:"seraphine", champ:"セラフィーン", jaName:"コスト3スタート", prob:3.8, desc:"ランダムなコスト3のチャンピオン1体で試合を開始する。", icon:"🌟", color:"#3399ff", effect: ENC_START_CHAMP(3, 1, (c) => `${c.jaName}（コスト3）を獲得！`) },
-  { id:"leesin", champ:"リー・シン", jaName:"スターの魅力", prob:3, desc:"おすすめアイテムを装備したコスト5のチャンピオンを1体獲得する。このチャンピオンはステージ4-6まで配置できない。", icon:"💫", color:"#ffcc44", displayOnly:true },
+  { id:"leesin", champ:"リー・シン", jaName:"スターの魅力", prob:3, desc:"おすすめアイテムを装備したコスト5のチャンピオンを1体獲得する。このチャンピオンはステージ4-6まで配置できない。", icon:"💫", color:"#ffcc44", effect:(s,rng,h)=>{
+      // ベンチ左の待機枠（配置不可）に、おすすめアイテム（CHAMPS の idealItems）を持たせて置く
+      const pool = champPool(5);
+      const natural = pool[Math.floor(rng() * pool.length)];
+      const pin = (s.encChamps && s.encChamps[0]) ? CHAMPS.find(c => c.id === s.encChamps[0]) : null;
+      const c = pin || natural;
+      const items = (c.idealItems || []).map(iid => Object.values(ITEM_RECIPES).find(r => r.id === iid)).filter(Boolean).map(r => ({ ...r, type: 'completed' }));
+      const unit = { ...c, star: 1, uid: rng(), items, lockedUntil: '4-6' };
+      if (h.addAuraTrainingUnit) h.addAuraTrainingUnit(unit); else h.addChampToBenchDirect(unit);
+      h.showMsg(`💫 スターの魅力: ${c.jaName}（おすすめアイテム付き）を獲得！ 4-6まで配置できません`);
+    } },
   { id:"braum", champ:"ブラウム", jaName:"ビートドロップ", prob:3, desc:"プレイヤー体力が40になると、強力な戦利品のオーブを獲得する。", icon:"🥁", color:"#ff7a59", displayOnly:true },
   { id:"nunu", champ:"ヌヌ＆ウィルンプ", jaName:"プリズム フィナーレ", prob:3, desc:"最後のオーグメントラウンドがプリズムティアになる。", icon:"💎", color:"#ff7ad9", displayOnly:true },
   { id:"rakan", champ:"ラカン", jaName:"プリズムパーティー", prob:3, desc:"この試合で提示されるオーグメントがすべてプリズムティアになる。", icon:"💜", color:"#c46bff", augmentForceTier:"prismatic" },
