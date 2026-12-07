@@ -207,6 +207,52 @@ const SHOP_ART = {
   rakan: "DA_Rakan19",
 };
 
+/* ── 🤝 コラボ（Set 19 のギミック）── tftips.app「コラボの組み合わせと報酬」より
+   試合ごとに40通りの組み合わせから1つ（どれも2.5%）を選び、そのチャンピオンの特性の最後に「コラボ」を足す。
+   ソナはどの試合でもコラボを持つ（CHAMPS の traits に最初から入っている）。 */
+const COLLAB_PATTERNS = [
+  ["taric", "ezreal", "camille", "senna", "tibbers", "drmundo"],
+  ["gnar", "camille", "nasus", "shyvana", "yuumi"],
+  ["kennen", "sett", "karthus", "evelynn", "bard", "twistedfate"],
+  ["lillia", "karthus", "camille", "braum", "aurora"],
+  ["kayn", "taric", "renataglasc", "bard", "shyvana"],
+  ["kennen", "gnar", "gragas", "amumu", "aurora"],
+  ["varus", "kayn", "illaoi", "karthus", "tibbers", "graves"],
+  ["elise", "kayn", "karthus", "malzahar", "jhin"],
+  ["sett", "yunara", "qiyana", "braum", "xayah"],
+  ["kennen", "gnar", "ezreal", "renataglasc", "evelynn", "locke"],
+  ["kayn", "yunara", "nasus", "evelynn", "senna", "nunu"],
+  ["gnar", "yunara", "qiyana", "gragas", "syndra", "vladimir"],
+  ["varus", "zoe", "nasus", "draven", "bard"],
+  ["elise", "gnar", "ezreal", "qiyana", "gragas", "jinx"],
+  ["katarina", "lux", "renekton", "evelynn", "ksante", "rell"],
+  ["lillia", "illaoi", "renataglasc", "briar", "mel"],
+  ["katarina", "zoe", "gragas", "malzahar", "garen"],
+  ["sett", "lillia", "renataglasc", "draven", "jinx", "vi"],
+  ["lillia", "ezreal", "renekton", "malzahar", "jinx", "zeri"],
+  ["katarina", "yunara", "renekton", "draven", "ahri"],
+  ["katarina", "taric", "karthus", "galio", "xayah"],
+  ["sett", "zoe", "renataglasc", "senna", "tibbers", "rell"],
+  ["zoe", "yunara", "illaoi", "ksante", "jhin"],
+  ["varus", "lux", "renekton", "braum", "garen"],
+  ["sett", "karthus", "gragas", "briar", "yuumi"],
+  ["lillia", "qiyana", "lux", "bard", "yorick"],
+  ["elise", "gragas", "renataglasc", "draven", "graves"],
+  ["taric", "gnar", "illaoi", "malzahar", "ahri"],
+  ["varus", "katarina", "illaoi", "senna", "tibbers", "twistedfate"],
+  ["elise", "zoe", "nasus", "braum", "yone"],
+  ["varus", "taric", "qiyana", "briar", "vayne", "missfortune"],
+  ["yunara", "lillia", "ezreal", "galio", "garen"],
+  ["gnar", "gragas", "renekton", "ksante", "mel"],
+  ["kennen", "karthus", "renekton", "draven", "yone"],
+  ["varus", "sett", "nasus", "malzahar", "aurora"],
+  ["kennen", "zoe", "lux", "evelynn", "galio", "drmundo"],
+  ["katarina", "lillia", "karthus", "syndra", "jinx", "nunu"],
+  ["kayn", "renataglasc", "renekton", "evelynn", "braum", "drmundo"],
+  ["zoe", "illaoi", "camille", "bard", "xayah"],
+  ["elise", "karthus", "qiyana", "ksante", "ahri"],
+];
+
 /* ── 特性（トレイト）日本語名 ── tftips.app 表記 ── */
 const TRAIT_JA = {
   "EDM": "EDM",

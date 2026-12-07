@@ -4099,6 +4099,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   const rngMisc = useMemo(() => createRNG(seed + "_misc"), [seed]);
   const rngEnc  = useMemo(() => createRNG(seed + "_enc"),  [seed]);
   const rngWisp = useMemo(() => createRNG(seed + "_wisp"), [seed]);
+  const rngCollab = useMemo(() => createRNG(seed + "_collab"), [seed]);   // 🤝 コラボの組み合わせ（他の抽選に影響しないよう専用）
 
 
 
@@ -4136,6 +4137,20 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   // 🔓 アンロック（Set 19）: 解除済みID / 次のショップ右端に出す待ち行列 / リロール回数 / ザヤ配置中に得た利子の合計
   //    UNLOCKED_CHAMPS（data-champions.js）はショップ抽選が参照する共有の集合。ゲーム開始（App の作り直し）ごとに空にする。
   const [unlockedIds, setUnlockedIds] = useState(() => { if (typeof UNLOCKED_CHAMPS !== 'undefined') UNLOCKED_CHAMPS.clear(); return []; });
+  /* 🤝 コラボ（Set 19）: 試合ごとに COLLAB_PATTERNS（data-champions.js）から1組を選び、
+     そのチャンピオンの特性の最後に「コラボ」を足す。ショップより前に決める必要があるのでここで行う。
+     CHAMPS を直接書き換える（元の特性は baseTraits に退避して、毎試合そこから作り直す）。 */
+  const [collabIds] = useState(() => {
+    const pats = (typeof COLLAB_PATTERNS !== 'undefined' && Array.isArray(COLLAB_PATTERNS)) ? COLLAB_PATTERNS : [];
+    const roll = rngCollab();                                  // 固定時も必ず1回引く
+    const ov = gameOverrides && Number.isInteger(gameOverrides.collabPattern) ? gameOverrides.collabPattern : null;
+    const ids = pats.length ? (pats[(ov != null && pats[ov]) ? ov : Math.floor(roll * pats.length)] || []) : [];
+    CHAMPS.forEach(c => {
+      if (!c.baseTraits) c.baseTraits = [...(c.traits || [])];
+      c.traits = (ids.includes(c.id) && !c.baseTraits.includes('Collab')) ? [...c.baseTraits, 'Collab'] : [...c.baseTraits];
+    });
+    return ids;
+  });
   const unlockQueueRef = useRef([]);
   const rerollCountRef = useRef(0);
   const interestXayahRef = useRef(0);
@@ -7083,8 +7098,27 @@ const handleAugmentPick = (aug, historyContext) => {
             )}
           </div>
 
-          {/* 右側: スペーサー（レイアウト対称用） */}
+          {/* 右側: 🤝 今回のコラボ（遭遇と同じ形のカード） */}
           <div style={{ width: hSideW, display: 'flex', justifyContent: 'flex-start', paddingLeft: hSidePad, gap: hGroupGap }}>
+            {round !== '1-1' && collabIds.length > 0 && (
+              <div title={`コラボ: ${collabIds.map(id => (CHAMPS.find(c => c.id === id) || {}).jaName || id).join('・')}`}
+                style={{display:'flex',alignItems:'center',gap:hCardGap,background:'#f472b633',border:`${hCardBd}px solid #f472b6`,borderRadius:8,padding:hCardPad}}>
+                <div>
+                  <div style={{fontSize:hLabFont,color:'var(--textdim)',marginBottom:1}}>コラボ</div>
+                  <div style={{fontSize:hValFont,fontWeight:900,color:'#f472b6',lineHeight:1.1}}>{collabIds.length}体</div>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:isLandscapeMobile ? 2 : 4}}>
+                  {collabIds.map(id => {
+                    const c = CHAMPS.find(ch => ch.id === id);
+                    return (
+                      <div key={id} style={{width:hIco,height:hIco,borderRadius:'50%',border:`2px solid ${COST_COLORS[c ? c.cost : 1] || '#f472b6'}`,overflow:'hidden',background:'#f472b622',flexShrink:0}}>
+                        <img src={boardIcon(id)} alt={c ? c.jaName : id} style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={(e) => e.target.style.display='none'} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
         </div>
