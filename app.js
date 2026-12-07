@@ -536,8 +536,15 @@ const imgCorsFallback = (e) => {
 /* ── ショップのスプラッシュアート
    ⚠ CDN側で正方形に切ると、カード（横長）に収めるときに二重トリミングになり中心がずれる。
       ここでは縦横比を保ったまま縮小だけ行い、切り抜きは CSS の object-fit に一本化する。 */
-// Set 19: metaTFT にスプラッシュが無いので tftips の横長バナー（480×150）を使う。
-const shopIcon=(id)=>`${TFTIPS_IMG}/champ/md/${SET_NO}_${String(id).toLowerCase()}.avif?v=3`;
+// Set 19: Riot Data Dragon のショップ用画像（ゲーム内ショップと同じ切り抜き）。対応表は data-champions.js の SHOP_ART。
+//   無いときは tftips の横長バナー（480×150）で代用する（こちらは寄りすぎるので控え）。
+const shopIconBanner=(id)=>`${TFTIPS_IMG}/champ/md/${SET_NO}_${String(id).toLowerCase()}.avif?v=3`;
+const shopIcon=(id)=>{
+  const key = (typeof SHOP_ART !== 'undefined' && SHOP_ART) ? SHOP_ART[id] : null;
+  if (!key) return shopIconBanner(id);
+  const ver = (typeof SHOP_ART_VERSION !== 'undefined' && SHOP_ART_VERSION) || '16.23.1';
+  return `https://ddragon.leagueoflegends.com/cdn/${ver}/img/tft-champion/${key}_Splash.png`;
+};
 /* 🔰 特性アイコン
    ── 既定: https://cdn.metatft.com/file/metatft/traits/da_<セット番号>_<英名>.png
    ── 例外: data-champions.js の TRAIT_ICONS に指定する。
@@ -7722,7 +7729,7 @@ const handleAugmentPick = (aug, historyContext) => {
                       style={{ ...(isLandscapeMobile ? { flex:'1 1 0', minWidth:0, height:'auto', maxHeight:'100%', aspectRatio:'400/237' } : { height:'100%', aspectRatio:'400/237', flexShrink:0 }), borderRadius:4, background:champ?'var(--bg1)':'transparent', border:champ?`3px solid ${COST_COLORS[champ.cost]}`:'1px solid var(--border)', cursor:champ?'pointer':'default', position:'relative', overflow:'hidden', opacity:champ&&gold<champ.cost?0.4:1, boxShadow: champ && champ.unlockNew ? '0 0 14px #c084fc, inset 0 0 12px rgba(192,132,252,0.55)' : undefined }}>
                       {champ && (
                         <React.Fragment>
-                          <img src={shopIcon(champ.id)} onError={(e)=>{ if(!e.target.dataset.fb){ e.target.dataset.fb='1'; e.target.src=champIcon(champ.id); } }} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', objectPosition:'center center', pointerEvents:'none' }}/>
+                          <img src={shopIcon(champ.id)} onError={(e)=>{ const fb = e.target.dataset.fb || ''; if(!fb){ e.target.dataset.fb='1'; e.target.src=shopIconBanner(champ.id); } else if(fb==='1'){ e.target.dataset.fb='2'; e.target.src=champIcon(champ.id); } }} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', objectPosition:'center center', pointerEvents:'none' }}/>
                           <div style={{ position:'absolute', inset:0, background:'linear-gradient(0deg, rgba(15,23,42,0.95) 0%, transparent 45%, rgba(15,23,42,0.7) 100%)' }}></div>
                           <div style={{ position:'absolute', top:0, left:'50%', transform:'translateX(-50%)', width:26, height:6, background:COST_COLORS[champ.cost], borderBottomLeftRadius:4, borderBottomRightRadius:4, border:'1px solid rgba(0,0,0,0.5)', borderTop:'none' }}></div>
                           {/* 🔓 解除されたばかりのチャンピオン（右端に確定で並んだ枠） */}
