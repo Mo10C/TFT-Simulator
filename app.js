@@ -4793,6 +4793,10 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
       if (ok) unlockChamp(id);
     });
   };
+  // 🔓 素材ドロップフェーズ中も「戦闘に配置」系を判定する（戦闘後に条件を満たしても次のショップに並ぶ）
+  useEffect(() => {
+    if (phase === 'drop') checkUnlocks('combat');
+  }, [phase, board, level, gold]);
   // 新しいショップに、解除待ちのチャンピオンを右端へ1体だけ差し込む
   const withUnlockSlot = (newShop) => {
     const { shop: s2, rest } = placeUnlockInShop(newShop, unlockQueueRef.current);
