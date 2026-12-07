@@ -14,7 +14,7 @@ window.SIM_CONFIG = {
   /* 🖼️ ホーム・メニューの背景画像（任意）
      ── 未設定なら Set 18 のキービジュアルを使う。セットが変わったらここを差し替える。 */
   // homeBackground: 'https://example.com/set19.jpg',
-  homeBackground: 'https://img.tftips.app/champ/lg/19_akalikda.avif?v=3',
+  homeBackground: 'https://games.gg/cdn-cgi/image/width=1920,quality=75,format=auto,fit=scale-down,metadata=none,onerror=redirect/https://assets.games.gg/tft_set_19_slayer_trait_guide_hero_1e793ea48e_2ad7a34683.webp',
 
   /* 🖼️ 背景の見せ方（任意）── 位置や拡大の仕方を調整したいときだけ設定する。
      homeBackgroundPosition: 画像のどこを画面中央に持ってくるか
