@@ -109,6 +109,12 @@ function b3dAutoModelUrl(id){
   if(!id) return '';
   return `${B3D_MODEL_BASE}${String(id).toLowerCase()}_(tft_set_${B3D_SET_NO}).glb`;
 }
+/* 別セットのモデル（例: Set 19 なのに *_(tft_set_18).glb）は見た目が別物になるので使わない。
+   同じ id でもスキンが違うため、現在のセット番号のファイルだけを残す（無ければカード表示）。 */
+Object.keys(CHAMP_MODELS3D).forEach(k => {
+  const m = String(CHAMP_MODELS3D[k] || '').match(/tft_set_(\d+)/);
+  if (m && m[1] !== B3D_SET_NO) delete CHAMP_MODELS3D[k];
+});
 
 /* ============================================================
    🧊 3D 盤面（Board3D）

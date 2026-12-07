@@ -9,11 +9,12 @@ window.SIM_CONFIG = {
      ── app.js のチャンピオン画像・紋章URLはこの1箇所を見て切り替わる。
      ── sim-editor.html は各チャンピオンの set タグを優先し、この値は既定値として使う。
      ── セットが変わったらここだけ 'set19' 等に更新すればOK。 */
-  set: 'set18',
+  set: 'set19',
 
   /* 🖼️ ホーム・メニューの背景画像（任意）
      ── 未設定なら Set 18 のキービジュアルを使う。セットが変わったらここを差し替える。 */
   // homeBackground: 'https://example.com/set19.jpg',
+  homeBackground: 'https://img.tftips.app/champ/lg/19_akalikda.avif?v=3',
 
   /* 🖼️ 背景の見せ方（任意）── 位置や拡大の仕方を調整したいときだけ設定する。
      homeBackgroundPosition: 画像のどこを画面中央に持ってくるか

@@ -22,7 +22,9 @@ const KEYBIND_STORAGE_KEY = `tft_${SET_ID}_keybindings_v1`;
 
 function loadKeyBindings() {
   try {
-    const raw = localStorage.getItem(KEYBIND_STORAGE_KEY);
+    // セットを切り替えた直後は、前のセット（例: set18）のキー設定を引き継ぐ
+    const prevKey = `tft_set${Number(SET_NO) - 1}_keybindings_v1`;
+    const raw = localStorage.getItem(KEYBIND_STORAGE_KEY) || localStorage.getItem(prevKey);
     if (raw) return { ...DEFAULT_KEYBINDINGS, ...JSON.parse(raw) };
   } catch (e) { /* file:// 等で使えない場合は既定値 */ }
   return { ...DEFAULT_KEYBINDINGS };
@@ -489,7 +491,7 @@ function encChampImg(enc) {
 }
 
 
-const COST_COLORS={1:'#8a9aaa',2:'#44cc66',3:'#3399ff',4:'#cc44ff',5:'#ffcc44'};
+const COST_COLORS={1:'#8a9aaa',2:'#44cc66',3:'#3399ff',4:'#cc44ff',5:'#ffcc44',7:'#ff5a8a'};
 const STAR_COLORS={1:'#8a9aaa',2:'#44ccff',3:'#ffcc44'};
 const XP_FOR_NEXT_LEVEL = { 1: 2, 2: 2, 3: 6, 4: 10, 5: 20 };
 
@@ -510,8 +512,10 @@ const CURRENT_SET = SET_ID;
 const SET_PREFIX = `tft${SET_NO}_`;
 // metatft 画像は cdn-cgi 経由・絶対オリジン指定が Set18 で確実（相対パスだと解決しないことがある）。
 const metaImg=(path,name,opts='width=96,format=auto')=>`https://cdn.metatft.com/cdn-cgi/image/${opts}/https://cdn.metatft.com/file/metatft/${path}/${name}.png`; // Fallback for old assets
-const champIcon=(id)=>`https://tftips.b-cdn.net/champ/sm/${SET_NO}_${id}.avif`;
-const boardIcon=(id)=>`https://tftips.b-cdn.net/champ/sm/${SET_NO}_${id}.avif`;
+// 🖼️ チャンピオン画像は img.tftips.app（tftips.b-cdn.net は配信停止のため切り替え）
+const TFTIPS_IMG = 'https://img.tftips.app';
+const champIcon=(id)=>`${TFTIPS_IMG}/champ/sm/${SET_NO}_${id}.avif?v=3`;
+const boardIcon=(id)=>`${TFTIPS_IMG}/champ/sm/${SET_NO}_${id}.avif?v=3`;
 /* 🖼️ crossOrigin 付きで読めなかった画像を、CORSなしで読み直す
    ── 結果画面のベンチ・アイテムは「📸 画像をコピー」のために crossOrigin を付けているが、
       CDNがCORSヘッダを返さない／CORSなしの応答が先にキャッシュされていると画像が出ない。
@@ -532,16 +536,29 @@ const imgCorsFallback = (e) => {
 /* ── ショップのスプラッシュアート
    ⚠ CDN側で正方形に切ると、カード（横長）に収めるときに二重トリミングになり中心がずれる。
       ここでは縦横比を保ったまま縮小だけ行い、切り抜きは CSS の object-fit に一本化する。 */
-const shopIcon=(id, opts='width=512,format=auto')=>
-  `https://cdn.metatft.com/cdn-cgi/image/${opts}/https://cdn.metatft.com/file/metatft/championsplashes/tft${SET_NO}_${String(id).toLowerCase()}.png`;
+// Set 19: metaTFT にスプラッシュが無いので tftips の横長バナー（480×150）を使う。
+const shopIcon=(id)=>`${TFTIPS_IMG}/champ/md/${SET_NO}_${String(id).toLowerCase()}.avif?v=3`;
 /* 🔰 特性アイコン
    ── 既定: https://cdn.metatft.com/file/metatft/traits/da_<セット番号>_<英名>.png
    ── 例外: data-champions.js の TRAIT_ICONS に指定する。
         ・完全なURL（http〜）を書けばそのまま使う
         ・名前だけ書けば da_<セット番号>_<その名前>.png になる */
+/* 🔰 data-champions.js の TRAIT_SVG（tftips の特性アイコンのパス）から data URI を作る（1回だけ作ってキャッシュ） */
+const __traitSvgCache = {};
+const traitSvgUri = (name) => {
+  if (typeof TRAIT_SVG === 'undefined' || !TRAIT_SVG) return '';
+  if (__traitSvgCache[name] !== undefined) return __traitSvgCache[name];
+  const isUnique = typeof UNIQUE_TRAITS !== 'undefined' && UNIQUE_TRAITS.includes(name);
+  const d = TRAIT_SVG[name] || (isUnique ? TRAIT_SVG._unique : '');
+  const uri = d ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g transform="translate(0,32) scale(0.1,-0.1)" fill="#ffffff"><path d="${d}"/></g></svg>`) : '';
+  __traitSvgCache[name] = uri;
+  return uri;
+};
 const getTraitIconUrl = (name) => {
   const ex = (typeof TRAIT_ICONS !== 'undefined' && TRAIT_ICONS) ? TRAIT_ICONS[name] : '';
-  if (ex && /^https?:\/\//.test(ex)) return ex;                       // 例外：URL直接指定
+  if (ex && /^(https?:|data:)/.test(ex)) return ex;                     // 例外：URL直接指定
+  if (!ex) { const svg = traitSvgUri(name); if (svg) return svg; }      // Set 19: tftips の特性アイコン
   const key = String(ex || name).toLowerCase().replace(/[^a-z0-9_]/g, '');   // 別名は _ を残す
   return `https://cdn.metatft.com/file/metatft/traits/da_${SET_NO}_${key}.png`;
 };
@@ -606,13 +623,13 @@ const RADIANT_SET_NO = (item) => (String((item && item.imgName) || '').match(/^t
 /* 第一候補：id 由来（例 r_thiefsgloves → 5_thiefsglovesradiant.avif） */
 const radiantIconUrl = (item) => {
   const base = String((item && item.id) || '').replace(/^r_/, '');
-  if (base) return `https://tftips.b-cdn.net/item/${RADIANT_SET_NO(item)}_${base}radiant.avif?v=1`;
+  if (base) return `https://img.tftips.app/item/${RADIANT_SET_NO(item)}_${base}radiant.avif?v=3`;
   return radiantIconUrlAlt(item);
 };
 /* 第二候補：imgName 由来。id と実ファイル名が食い違う数件のための保険 */
 const radiantIconUrl2 = (item) => {
   const img = item && item.imgName;
-  return img ? `https://tftips.b-cdn.net/item/${String(img).replace(/^tft/, '').replace('_item_', '_')}.avif?v=1` : '';
+  return img ? `https://img.tftips.app/item/${String(img).replace(/^tft/, '').replace('_item_', '_')}.avif?v=3` : '';
 };
 const radiantIconUrlAlt = radiantIconUrl2;
 /* 🖼️ レディアント画像が404のとき、もう一方の候補へ自動で切り替える。
@@ -640,7 +657,7 @@ const getMetaTFTItemUrl = (item) => {
   if (typeof item === 'object' && item.imgName) {
     // オーグメントや特殊アイテム（アーティファクトなど）はこちらを通る
     if (item.type === 'artifact') {
-      return `https://tftips.b-cdn.net/item/artifact_${item.id}.avif?v=1`;
+      return `https://img.tftips.app/item/artifact_${item.id}.avif?v=3`;
     }
     if (item.type === 'radiant') {
       return radiantIconUrl(item);
@@ -660,45 +677,50 @@ const getMetaTFTItemUrl = (item) => {
   // アーティファクトとレディアントを結合して検索（日本語名でも引けるようにする）
   const specialItem = [...ARTIFACTS, ...RADIANT_ITEMS].find(a => a.name === nameInput || a.id === idInput || a.imgName === nameInput || a.jaName === nameInput);
   if (specialItem) {
+    if (specialItem.imgUrl) return specialItem.imgUrl;   // Set 19: data-items.js に画像URLを直接持たせている
     if (String(specialItem.id).startsWith('r_')) return radiantIconUrl(specialItem);
-    return `https://tftips.b-cdn.net/item/artifact_${specialItem.id}.avif?v=1`;
+    return `https://img.tftips.app/item/artifact_${specialItem.id}.avif?v=3`;
   }
 
   // 1.5 紋章専用のURLフォーマット
   if (nameInput.includes('Emblem') || idInput.startsWith('emblem_') || idInput === 'tacticians_crown') {
     const recipe = Object.values(ITEM_RECIPES).find(r => r.name === nameInput || r.id === idInput);
+    if (recipe && recipe.imgUrl) return recipe.imgUrl;
     // 王冠は付与トレイトを持たないので専用の名前で引く
-    if (recipe && recipe.id === 'tacticians_crown') return `https://tftips.b-cdn.net/item/${SET_NO}_emblemtacticianscrown.avif?v=1`;
+    if (recipe && recipe.id === 'tacticians_crown') return `https://img.tftips.app/item/${SET_NO}_emblemtacticianscrown.avif?v=3`;
     if (recipe && recipe.grantedTrait) {
       // 空白だけでなく記号も除去する（例 N.O.V.A. → nova）。トレイトアイコン側と規則を揃える
       const traitName = recipe.grantedTrait.toLowerCase().replace(/[^a-z0-9]/g, '');
-      return `https://tftips.b-cdn.net/item/${SET_NO}_emblem${traitName}.avif?v=1`;
+      return `https://img.tftips.app/item/${SET_NO}_emblem${traitName}.avif?v=3`;
     }
   }
 
   // 2. 消費アイテム
   const consumable = Object.values(CONSUMABLES).find(c => c.name === nameInput || c.id === idInput);
+  if (consumable && consumable.imgUrl) return consumable.imgUrl;
   if (consumable) {
-    return `https://tftips.b-cdn.net/item/${consumable.id}.avif?v=1`;
+    return `https://img.tftips.app/item/${consumable.id}.avif?v=3`;
   }
 
   // 3. 通常の完成アイテム・素材
   const comp = ITEMS.find(i => i.name === nameInput || i.id === idInput);
+  if (comp && comp.imgUrl) return comp.imgUrl;
   if (comp) {
     const formattedName = comp.id.toLowerCase().replace(/['.\s]/g, ''); // Use id for component URL
-    return `https://tftips.b-cdn.net/item/component_${formattedName}.avif?v=1`;
+    return `https://img.tftips.app/item/component_${formattedName}.avif?v=3`;
   }
 
   const completed = Object.values(ITEM_RECIPES).find(r => r.name === nameInput || r.id === idInput);
+  if (completed && completed.imgUrl) return completed.imgUrl;
   if (completed) {
-    return `https://tftips.b-cdn.net/item/${completed.id}.avif?v=1`;
+    return `https://img.tftips.app/item/${completed.id}.avif?v=3`;
   }
 
   return ""; // Fallback to empty string if not found
 };
 
 /* 🖼️ オーグメント画像URL
-   ── 新形式: https://tftips.b-cdn.net/aug/<セット番号>_<imgName>.avif?v=1
+   ── 新形式: https://img.tftips.app/aug/<セット番号>_<imgName>.avif?v=3
       imgName はティア表記（末尾の _ii / -iii / 数字 など）と記号を落として小文字化する。
       例) 'itemgrabbag1' → 18_itemgrabbag.avif / 'buried-treasures-iii' → 18_buriedtreasures.avif
    ── 読み込みに失敗したら augImgErr が旧MetaTFTのURLに自動で切り替える。 */
@@ -714,7 +736,7 @@ const getAugmentIconUrl = (aug) => {
   if (aug.imgName.startsWith('http')) return aug.imgName;
   const slug = augImgSlug(aug.imgName);
   if (!slug) return "";
-  return `https://tftips.b-cdn.net/aug/${SET_NO}_${slug}.avif?v=1`;
+  return `https://img.tftips.app/aug/${SET_NO}_${slug}.avif?v=3`;
 };
 
 // 旧MetaTFT形式（フォールバック用）
@@ -790,10 +812,9 @@ const itemRefKey = (it) => (it && (it.id || it.name || it.jaName)) || '';
 // 🎁 遭遇でチャンピオンが配られる遭遇の仕様（配布チャンピオン指定・ピッカーで使用）
 //    count=配布数, cost=対象コスト, star=付与スター。ここに無い遭遇は駒を配らない。
 const ENC_CHAMP_SPECS = {
-  viktor:      { count: 1, cost: 1, star: 2, label: '1コスト★2 を1体' },
-  miipsy:      { count: 1, cost: 2, star: 1, label: '2コスト を1体' },
-  missfortune: { count: 1, cost: 3, star: 1, label: '3コスト を1体' },
-  lissandra:   { count: 5, cost: 1, star: 1, label: '1コスト を5体' },
+  kobuko:    { count: 1, cost: 1, star: 2, label: '1コスト★2 を1体' },
+  qiyana:    { count: 1, cost: 2, star: 1, label: '2コスト を1体' },
+  seraphine: { count: 1, cost: 3, star: 1, label: '3コスト を1体' },
 };
 
 /* ── 🎬 リプレイ履歴の圧縮／復元（サーバー保存用） ──
@@ -904,7 +925,7 @@ const createAnvil = (type) => {
     isAnvil: true,
     anvilType: type,
     jaName, color,
-    img: 'https://tftips.b-cdn.net/champ/ability/armorykeysupport.avif',
+    img: 'https://img.tftips.app/champ/ability/armorykeysupport.avif',
     cost: 0,
     star: 0,
     items: [],
@@ -920,14 +941,30 @@ function rollShop(level, rng){
     const roll = rng() * 100;
     let cum = 0;
     const cost = [1,2,3,4,5].find(c => { cum += (odds[c] || 0); return roll < cum; }) || 1;
-    const pool = CHAMPS.filter(c => c.cost === cost);
+    // 🔓 未解除のチャンピオンはショップに出ない（champPool は data-champions.js）
+    const pool = champPool(cost);
     return {...pool[Math.floor(rng() * pool.length)], uid: rng(), star: 1};
   });
 }
 
+/* 🔓 アンロック: 条件を満たしたチャンピオンを、次に並ぶショップの右端（5枚目）に確定で置く。
+   ── queue は「まだショップに出していない解除済みチャンピオンID」の配列（先頭から1体ずつ出す）。
+   ── 乱数は消費しない（シード互換を保つ）。 */
+const UNLOCK_SLOT_INDEX = 4;
+function placeUnlockInShop(shop, queue){
+  if (!queue || queue.length === 0) return { shop, rest: queue || [] };
+  const [id, ...rest] = queue;
+  const c = CHAMPS.find(ch => ch.id === id);
+  if (!c) return { shop, rest };
+  const ns = [...shop];
+  const prev = ns[UNLOCK_SLOT_INDEX];
+  ns[UNLOCK_SLOT_INDEX] = { ...c, star: 1, uid: prev ? prev.uid : Math.random(), unlockNew: true };
+  return { shop: ns, rest };
+}
+
 /* ── 🌿 Wisp（ウィスプ）: ショップ右端に出現する使い切り枠 ──
    本家は毎ラウンドおきに出現するが、このシムでは 2-1 のみに出現させる。 */
-const WISP_ROUNDS = ['2-1'];
+const WISP_ROUNDS = (SET_NO === '18') ? ['2-1'] : [];   // 🌿 ウィスプは Set 18 だけの仕組み（Set 19 では出さない）
 const WISP_SLOT_INDEX = 4;   // 🌿 ショップの5枚目（最後の枠）をWispが置き換える
 /* 🌿 出現条件（data-wisps.js の req）の判定。ctx はラウンド開始時点の状況。
    このシムは対人戦が無いので、2-1時点の連勝・連敗は0、プレイヤー体力は100（満タン）として扱う。 */
@@ -1731,10 +1768,10 @@ const ChampionTooltip = ({ data }) => {
    さらに1つ選択する（本家の「精霊の遺物」のような選択式パッシブ）。
    icon は仮のダミーURL。実際の画像が用意できたらここを差し替えるだけでよい。 */
 const PRIMAL_BLESSINGS = [
-  { id:'turtle',  jaName:'カメの祝福',        desc:'味方チームが4秒ごとに最大体力の4%を回復する。。',                                icon:'https://tftips.b-cdn.net/blessing/18_primal_turtle.avif' },
-  { id:'bear',    jaName:'クマの祝福',        desc:'「プライマル」ダメージで体力が12%未満の敵にとどめを刺す。',                                        icon:'https://tftips.b-cdn.net/blessing/18_primal_bear.avif' },
-  { id:'tiger',   jaName:'トラの祝福',        desc:'6秒後、「プライマル」のチャンピオンは攻撃速度を35%獲得し、味方チームは攻撃速度を15%獲得する。',                                icon:'https://tftips.b-cdn.net/blessing/18_primal_tiger.avif' },
-  { id:'phoenix', jaName:'フェニックスの祝福', desc:'「プライマル」がキルまたはアシストを15回獲得するごとに、素材アイテムを1個獲得する。最大4個。', icon:'https://tftips.b-cdn.net/blessing/18_primal_phoenix.avif' },
+  { id:'turtle',  jaName:'カメの祝福',        desc:'味方チームが4秒ごとに最大体力の4%を回復する。。',                                icon:'https://img.tftips.app/blessing/18_primal_turtle.avif' },
+  { id:'bear',    jaName:'クマの祝福',        desc:'「プライマル」ダメージで体力が12%未満の敵にとどめを刺す。',                                        icon:'https://img.tftips.app/blessing/18_primal_bear.avif' },
+  { id:'tiger',   jaName:'トラの祝福',        desc:'6秒後、「プライマル」のチャンピオンは攻撃速度を35%獲得し、味方チームは攻撃速度を15%獲得する。',                                icon:'https://img.tftips.app/blessing/18_primal_tiger.avif' },
+  { id:'phoenix', jaName:'フェニックスの祝福', desc:'「プライマル」がキルまたはアシストを15回獲得するごとに、素材アイテムを1個獲得する。最大4個。', icon:'https://img.tftips.app/blessing/18_primal_phoenix.avif' },
 ];
 const getPrimalBlessing = (id) => PRIMAL_BLESSINGS.find(b => b.id === id);
 
@@ -1800,13 +1837,16 @@ const TraitTooltip = ({ data, primalBlessings = [] }) => {
 };
 
 
-const AssetDrawer = ({ isOpen, onClose, setDragSrc, startTouchDrag }) => {
+const AssetDrawer = ({ isOpen, onClose, setDragSrc, startTouchDrag, unlockedIds = [], onUnlock = null }) => {
   const [tab, setTab] = useState('champ');
   
-  const champsByCost = [1, 2, 3, 4, 5].map(cost => ({
+  const champsByCost = [1, 2, 3, 4, 5, 7].map(cost => ({
     cost,
-    champs: CHAMPS.filter(c => c.cost === cost)
-  }));
+    champs: CHAMPS.filter(c => c.cost === cost && !c.hidden)
+  })).filter(g => g.champs.length > 0);
+  // 🔓 アンロック対象（条件付き）のチャンピオン
+  const unlockList = (typeof CHAMP_UNLOCKS !== 'undefined')
+    ? CHAMPS.filter(c => CHAMP_UNLOCKS[c.id] && !c.hidden) : [];
 
   const compItems = ITEMS.filter(it => it.type === 'comp' && !it.hidden);
   const allCraftable = Object.values(ITEM_RECIPES).filter(it => !it.hidden);
@@ -1874,6 +1914,26 @@ const AssetDrawer = ({ isOpen, onClose, setDragSrc, startTouchDrag }) => {
         <button className={`drawer-tab ${tab==='aug'?'active':''}`} onClick={()=>setTab('aug')}>オーグメント</button>
       </div>
       <div className={`drawer-content ${tab==='champ'?'active':''}`}>
+        {unlockList.length > 0 && onUnlock && (
+          <div>
+            <div className="drawer-section-title">🔓 アンロック（クリックで解除 → 次のショップ右端に出現）</div>
+            <div className="drawer-grid">
+              {unlockList.map(c => {
+                const done = unlockedIds.includes(c.id);
+                const u = CHAMP_UNLOCKS[c.id];
+                return (
+                  <div key={`ul_${c.id}`} className="asset-icon-wrapper"
+                    style={{ borderColor: done ? '#c084fc' : COST_COLORS[c.cost], position: 'relative', cursor: done ? 'default' : 'pointer', opacity: done ? 1 : 0.75 }}
+                    title={`${c.jaName}${done ? '（解除済み）' : ''}\n${u.text}${u.when === 'manual' ? '\n※このシムでは判定できない条件です' : ''}`}
+                    onClick={() => { if (!done) onUnlock(c.id); }}>
+                    <img src={boardIcon(c.id)} alt={c.jaName} style={{ filter: done ? 'none' : 'grayscale(0.85) brightness(0.7)' }} />
+                    <span style={{ position: 'absolute', right: 1, bottom: 0, fontSize: 11, lineHeight: 1, textShadow: '0 0 3px #000' }}>{done ? '🔓' : '🔒'}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {champsByCost.map(group => (
           <div key={group.cost}>
             <div className="drawer-section-title">{group.cost}コスト</div>
@@ -2263,7 +2323,7 @@ const TierListDrawer = ({ isOpen, onClose, showMsg }) => {
 /* ── オーグメント選択画面（操作ロック・画面サイズに追従して自動拡大縮小） ── */
 /* 🃏 カード実寸。ここを変えると自動スケールの計算も追従する */
 const AUG_CARD_W = 300, AUG_CARD_H = 410;
-const AugmentScreen = ({ onPick, rng, augmentTierBoost = 0, isNoMoreAugments = false, forceTier = null, rerollBonus = 0, augmentPicks = null }) => {
+const AugmentScreen = ({ onPick, rng, augmentTierBoost = 0, isNoMoreAugments = false, forceTier = null, rerollBonus = 0, augmentPicks = null, encounterId = null }) => {
   const maxRerolls = 1 + (rerollBonus || 0); // 各枠のリロール可能回数（タロンで+1）
   const [tier] = useState(() => {
     // 🌟 ティア固定時も必ず1回引く（引かないと rngAug の位置がズレて抽選結果が変わる）
@@ -2294,7 +2354,8 @@ const AugmentScreen = ({ onPick, rng, augmentTierBoost = 0, isNoMoreAugments = f
   }, []);
 
   const [augmentSetup] = useState(() => {
-    const pool = AUGMENTS_DATA[tier].filter(a => !a.hidden);  // 🏷️ 非表示タグ付きは抽選から除外
+    // 🏷️ 非表示タグ付きは抽選から除外。noEnc（その遭遇の試合では出現しない）も除外
+    const pool = AUGMENTS_DATA[tier].filter(a => !a.hidden && !(encounterId && Array.isArray(a.noEnc) && a.noEnc.includes(encounterId)));
     // 🌟 抽選枚数を常に一定にする（リロール+1の遭遇の有無で rngAug の消費回数が
     //    変わらないように、常に最大リロール数ぶんの控えを引いておく）
     const RESERVE_REROLLS = 2;                // 現状の最大（基本1 + タロン+1）
@@ -4061,6 +4122,14 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   const [level, setLevel] = useState(1);
   const [xp, setXp] = useState(0);
   const [round, setRound] = useState('1-1');
+  // 🔓 アンロック（Set 19）: 解除済みID / 次のショップ右端に出す待ち行列 / リロール回数 / ザヤ配置中に得た利子の合計
+  //    UNLOCKED_CHAMPS（data-champions.js）はショップ抽選が参照する共有の集合。ゲーム開始（App の作り直し）ごとに空にする。
+  const [unlockedIds, setUnlockedIds] = useState(() => { if (typeof UNLOCKED_CHAMPS !== 'undefined') UNLOCKED_CHAMPS.clear(); return []; });
+  const unlockQueueRef = useRef([]);
+  const rerollCountRef = useRef(0);
+  const interestXayahRef = useRef(0);
+  const firstChampIdRef = useRef(null);   // 🌠 遭遇「スーパースター」: 最初のチャンピオン
+  const unlockChampRef = useRef(null);    // 🔓 augmentHelpers（useMemo）から最新の unlockChamp を呼ぶため
   const [shop, setShop] = useState(() => {
     // 🌟 ショップ指定：1-2の初期ショップ。自然な抽選を必ず消費した上で指定枠だけ上書き
     const natural = rollShop(1, rngShop);
@@ -4246,9 +4315,15 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   };
   // リロール
   const doReroll = () => {
-    if (freeRerolls > 0) { setFreeRerolls(fr => fr - 1); setShop(rollShop(level, rngShop)); return; }
+    // 🔓 リロール回数を数え（セラフィーンの解除条件）、解除待ちがあれば右端に差し込む
+    const rerollShop = () => {
+      rerollCountRef.current += 1;
+      setShop(withUnlockSlot(rollShop(level, rngShop)));
+      checkUnlocks('reroll');
+    };
+    if (freeRerolls > 0) { setFreeRerolls(fr => fr - 1); rerollShop(); return; }
     if (gold >= 2) {
-      setGold(g => g - 2); setShop(rollShop(level, rngShop));
+      setGold(g => g - 2); rerollShop();
       if (passiveBuffs.some(b => b.type === 'prism_ticket') && rngShop() < 0.45) setFreeRerolls(fr => fr + 1);
       if (passiveBuffs.some(b => b.type === 'wise_spending')) {
         const { level: nl, xp: nx } = applyXp(2, level, xp);
@@ -4674,6 +4749,56 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
       unitTraits.forEach(t => { traitCounts[t] = (traitCounts[t]||0)+1; }); 
     } 
   });
+  // ⭐ 「合計スターレベル」で数える特性（Set 19 の K/DA）: 同じチャンピオンは一番高い★だけ数える
+  if (typeof TRAIT_COUNT_MODE !== 'undefined' && TRAIT_COUNT_MODE) {
+    Object.keys(TRAIT_COUNT_MODE).forEach(t => {
+      if (TRAIT_COUNT_MODE[t] !== 'stars') return;
+      const best = {};
+      board.filter(u => u && !u.isAnvil).forEach(u => {
+        const has = (u.traits || []).includes(t) || (u.items || []).some(it => it && it.grantedTrait === t);
+        if (has) best[u.id] = Math.max(best[u.id] || 0, u.star || 1);
+      });
+      const sum = Object.values(best).reduce((a, b) => a + b, 0);
+      if (sum > 0) traitCounts[t] = sum; else delete traitCounts[t];
+    });
+  }
+
+  /* 🔓 アンロック（Set 19）
+     ── checkUnlocks(when) で CHAMP_UNLOCKS（data-champions.js）の条件を判定し、満たしたら解除する。
+     ── 解除したチャンピオンは unlockQueueRef に積まれ、次に作られるショップ（ラウンド開始 or リロール）の右端に確定で並ぶ。 */
+  const unlockChamp = (id) => {
+    if (typeof UNLOCKED_CHAMPS === 'undefined' || UNLOCKED_CHAMPS.has(id)) return false;
+    UNLOCKED_CHAMPS.add(id);
+    unlockQueueRef.current = [...unlockQueueRef.current, id];
+    setUnlockedIds(prev => prev.includes(id) ? prev : [...prev, id]);
+    const c = CHAMPS.find(ch => ch.id === id);
+    if (c) showMsg(`🔓 アンロック: ${c.jaName}！ 次のショップの右端に並びます`);
+    return true;
+  };
+  unlockChampRef.current = unlockChamp;
+  const checkUnlocks = (when, over = {}) => {
+    if (typeof CHAMP_UNLOCKS === 'undefined') return;
+    const uniq = (typeof UNIQUE_TRAITS !== 'undefined') ? UNIQUE_TRAITS : [];
+    const activeTraits = Object.keys(traitCounts).filter(t => !uniq.includes(t)
+      && (traitCounts[t] || 0) >= (((typeof TRAIT_TIERS_DATA !== 'undefined' && TRAIT_TIERS_DATA[t]) || [1])[0])).length;
+    const x = {
+      board: board.filter(u => u && !u.isAnvil), slots: board, bench, level, gold,
+      rerolls: rerollCountRef.current, stage: parseInt(String(round).split('-')[0], 10) || 1,
+      interestWithXayah: interestXayahRef.current, activeTraits, ...over,
+    };
+    Object.entries(CHAMP_UNLOCKS).forEach(([id, u]) => {
+      if (!u || u.when !== when || typeof u.check !== 'function' || UNLOCKED_CHAMPS.has(id)) return;
+      let ok = false;
+      try { ok = !!u.check(x); } catch (e) { console.error('unlock check error', id, e); }
+      if (ok) unlockChamp(id);
+    });
+  };
+  // 新しいショップに、解除待ちのチャンピオンを右端へ1体だけ差し込む
+  const withUnlockSlot = (newShop) => {
+    const { shop: s2, rest } = placeUnlockInShop(newShop, unlockQueueRef.current);
+    unlockQueueRef.current = rest;
+    return s2;
+  };
 
   // 🐾 プライマルの現在の人数（祝福の選択トリガーに使う。実際の useEffect / ハンドラは
   //    showMsg 定義後にまとめて置く。ここでは値だけ拾っておく）
@@ -4715,9 +4840,15 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
 
   // 🌟 金床（アイテム選択）を展開する処理
   // countOverride: 選択肢の数を指定したいとき（例: レディアントの遺物 = ランダムな5個）
-  const triggerAnvilChoice = useCallback((anvilType, countOverride) => {
+  const triggerAnvilChoice = useCallback((anvilType, countOverride, customPool) => {
     let pool = [];
     let count = 4;
+    // customPool: オーグメント側で候補を決めたいとき（例: 黄金の輝き＝ゴールド生成アーティファクトから選ぶ）
+    if (Array.isArray(customPool) && customPool.length > 0) {
+      const n = countOverride > 0 ? countOverride : customPool.length;
+      setAnvilOptions({ items: shuffleArray(customPool, rngMisc).slice(0, n), anvilType });
+      return;
+    }
     if (anvilType === 'component') {
       pool = ITEMS.filter(it => it.type === 'comp' && !it.hidden && !isSpecialComponent(it));
     } else if (anvilType === 'completed') {
@@ -4970,7 +5101,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   const addChampToBench = useCallback((cost, count, rngFn) => {
     setBench(prev => {
       const nb = [...prev];
-      const pool = CHAMPS.filter(c => c.cost === cost);
+      const pool = champPool(cost);
       for (let i = 0; i < count; i++) {
         const slot = nb.findIndex(x => !x);
         if (slot !== -1) nb[slot] = { ...pool[Math.floor(rngFn() * pool.length)], star: 1, uid: rngFn(), items: [] };
@@ -4989,7 +5120,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   }, []);
 
   const addChampToBoard = useCallback((cost, count, rngFn, slotIdx = 17) => {
-    const pool = CHAMPS.filter(c => c.cost === cost);
+    const pool = champPool(cost);
     const chosenChamps = [];
     for (let i = 0; i < count; i++) {
       chosenChamps.push({ ...pool[Math.floor(rngFn() * pool.length)], star: 1, uid: rngFn(), items: [] });
@@ -5036,7 +5167,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   // 🌿 Wisp「初級変身術」「変身術」用: 盤面/ベンチのuidを指定し、コスト・種族を恒久的に変化させる
   //    （スター・アイテムは維持）。board→benchの順で先に見つかった方を書き換える。
   const transmuteUnitByUid = useCallback((uid, toCost, rng) => {
-    const pool = CHAMPS.filter(c => c.cost === toCost);
+    const pool = champPool(toCost);
     if (!pool.length) return null;
     const newChamp = pool[Math.floor(rng() * pool.length)];
     const apply = (u) => (u && u.uid === uid)
@@ -5205,7 +5336,7 @@ useEffect(() => {
         // 🎂 バースデープレゼント: レベルアップごとに★2（コスト＝レベル−4、1〜5）と1G
         if (hasBD) {
           const cost = Math.min(5, Math.max(1, lv - 4));
-          const pool = CHAMPS.filter(c => c.cost === cost);
+          const pool = champPool(cost);
           if (pool.length) {
             const champ = { ...pool[Math.floor(rngMisc() * pool.length)], star: 2, uid: rngMisc(), items: [] };
             setPendingUnits(prev => [...prev, champ]);
@@ -5269,6 +5400,7 @@ useEffect(() => {
     setIsFinished,
     transmuteUnitByUid,   // 🌿 Wisp: 恒久的なコスト変化
     removeCompItems,      // 🌿 Wisp: 素材アイテムの消費
+    unlockChamp: (id) => unlockChampRef.current && unlockChampRef.current(id),   // 🔓 オーグメントからの解除（例: ティバーズ）
   }), [addGold, addXp, addItem, addPassiveBuff, showMsg, addChampToBench, addChampToBenchDirect, addChampToBoard, addChampToBoardDirect, addAnvilToBench, triggerAnvilChoice, setLevelDirect, setMaxInterestFn, setXpCostReductionFn, setAugmentTierBoostFn, setNoMoreAugmentsFn, setAfkRoundsLeftFn, addFreeRerolls, rngMisc, setIsFinished, transmuteUnitByUid, removeCompItems]);
 
   useEffect(() => {
@@ -5390,7 +5522,7 @@ useEffect(() => {
 
     // 🌟 複数体ドロップ用の汎用ヘルパー（champIds で個別指定可、自然抽選は常に消費）
     const rollMultiple = (cost, count, champIds = null) => {
-      const pool = CHAMPS.filter(c => c.cost === cost);
+      const pool = champPool(cost);
       const droppedUnits = [];
       for (let i = 0; i < count; i++) {
           const natural = pool[Math.floor(rngDrop() * pool.length)];   // 指定時も必ず引く<img key={idx} src={boardIcon(u.id)} style={iconStyle(cost)} title={u.jaName} />
@@ -5464,7 +5596,7 @@ useEffect(() => {
       }
       case 'b_cdupe_3c1':
       default: {
-        const pool = CHAMPS.filter(c => c.cost === 3);
+        const pool = champPool(3);
         const natural = pool[Math.floor(rngDrop() * pool.length)];
         const forced = (champIds && champIds[0]) ? pool.find(c => c.id === champIds[0]) : null;
         const c = forced || natural;
@@ -5562,11 +5694,12 @@ useEffect(() => {
       const skipDefaultChamp = encounter && ['viktor', 'miipsy', 'lissandra', 'missfortune'].includes(encounter.id);
 
       if (!skipDefaultChamp) {
-        const pool = CHAMPS.filter(c => c.cost === 1);
+        const pool = champPool(1);
         const natural = pool[Math.floor(rngMisc() * pool.length)];   // 🎯 常に引く（固定でも乱数消費は不変）
-        const pin = (gameOverrides && gameOverrides.startChamp) ? pool.find(c => c.id === gameOverrides.startChamp) : null;
+        const pin = (gameOverrides && gameOverrides.startChamp) ? CHAMPS.find(c => c.id === gameOverrides.startChamp) : null;
         const chosen = pin || natural;
         const unit = { ...chosen, star: 1, uid: rngMisc(), items: [] };
+        firstChampIdRef.current = chosen.id;
         
         setBoard(prev => {
           const nb = [...prev];
@@ -5615,6 +5748,8 @@ useEffect(() => {
     }
 
     if (phase === 'main') {
+      // 🔓 「戦闘に配置」系の解除条件は、戦闘に入るこの瞬間の盤面で判定する
+      checkUnlocks('combat');
       if (currentR === '1-2') {
         triggerDrops(currentR);
         setTimeout(() => {
@@ -5739,7 +5874,21 @@ useEffect(() => {
         const c = CHAMPS.find(ch => ch.id === id);
         return c ? { ...c, star: 1, uid: slot.uid } : slot;  // uidは自然抽選のものを流用
       }) : natural;
-      setShop(finalShop);
+      // 🔓 ジャンナの解除条件（ザヤ配置中に得た利子）→ 解除待ちを右端に差し込む
+      if (nextR !== '1-2' && nextR !== '1-3' && board.some(u => u && u.id === 'xayah')) {
+        interestXayahRef.current += Math.min(maxInterest, Math.floor(goldBeforeIncome / 10));
+        checkUnlocks('income');
+      }
+      setShop(withUnlockSlot(finalShop));
+    }
+
+    // 🌠 遭遇「スーパースター」: 2回戦闘するごと（1-2・1-3 の後＝1-4 開始時）に最初のチャンピオンのコピーを獲得
+    if (passiveBuffs.some(b => b.type === 'superstar') && nextR === '1-4' && firstChampIdRef.current) {
+      const c = CHAMPS.find(ch => ch.id === firstChampIdRef.current);
+      if (c) {
+        setPendingUnits(prev => [...prev, { ...c, star: 1, uid: rngMisc(), items: [] }]);
+        showMsg(`🌠 スーパースター: ${c.jaName}のコピーを獲得！`);
+      }
     }
 
     // 🌿 Wisp: 出現ラウンドなら出現条件（data-wisps.js の req）を満たすものから1体抽選、それ以外は（未購入でも）消える
@@ -6683,7 +6832,7 @@ const handleAugmentPick = (aug, historyContext) => {
       <ChampionTooltip data={tooltipData} />
 
       <TraitTooltip data={traitTooltipData} primalBlessings={primalBlessings} />
-      {showAugment && !noMoreAugments && <AugmentScreen onPick={handleAugmentPick} rng={rngAug} augmentTierBoost={augmentTierBoost} forceTier={encounter?.augmentForceTier || (gameOverrides && gameOverrides.augmentTier) || null} rerollBonus={encounter?.augmentRerollBonus || 0} augmentPicks={gameOverrides && gameOverrides.augmentPicks} />}
+      {showAugment && !noMoreAugments && <AugmentScreen onPick={handleAugmentPick} rng={rngAug} augmentTierBoost={augmentTierBoost} forceTier={encounter?.augmentForceTier || (gameOverrides && gameOverrides.augmentTier) || null} rerollBonus={encounter?.augmentRerollBonus || 0} augmentPicks={gameOverrides && gameOverrides.augmentPicks} encounterId={encounter?.id || null} />}
       {dropMsg && <div style={{ position:'fixed', top:'15%', left:'50%', transform:'translateX(-50%)', background:'rgba(26,159,255,.9)', border:'1px solid white', borderRadius:10, padding:'10px 20px', zIndex:3000, fontFamily:'Noto Sans JP', fontSize:14, fontWeight:900, color:'white', textAlign:'center', maxWidth:'90%', boxShadow:'0 4px 20px rgba(0,0,0,0.3)' }}>{dropMsg}</div>}
       {mergeToast && <div style={{ position:'fixed', top:'25%', left:'50%', transform:'translateX(-50%)', background:'rgba(8,13,26,.97)', border:`1px solid ${STAR_COLORS[mergeToast.star]}`, borderRadius:12, padding:20, zIndex:4000, animation:'starUpAnim .4s ease', display:'flex', alignItems:'center', gap:15 }}><img src={boardIcon(mergeToast.id)} style={{ width:60, height:60, borderRadius:8, objectFit:'cover', border:`2px solid ${STAR_COLORS[mergeToast.star]}` }}/><div><div style={{ fontFamily:'Noto Sans JP', fontSize:11, color:STAR_COLORS[mergeToast.star] }}>スター昇格！</div><div style={{ fontSize:20, fontWeight:900, color:'white' }}>{mergeToast.jaName}</div></div></div>}
 
@@ -6703,6 +6852,8 @@ const handleAugmentPick = (aug, historyContext) => {
         onClose={() => setShowAssetDrawer(false)} 
         setDragSrc={setDragSrc}
         startTouchDrag={startTouchDrag}
+        unlockedIds={unlockedIds}
+        onUnlock={unlockChamp}
       />
       
       <TierListDrawer 
@@ -6786,6 +6937,8 @@ const handleAugmentPick = (aug, historyContext) => {
                   }}>
                     {encChamp ? (
                       <img src={boardIcon(encChamp.id)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : encounter.img ? (
+                      <img src={encounter.img} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
                       <span>{encounter.icon}</span>
                     )}
@@ -7162,7 +7315,22 @@ const handleAugmentPick = (aug, historyContext) => {
             overflowY: 'auto',
             borderTop: '1px solid var(--border)',
           }}>
-            <div style={{ fontSize: 9, color: 'var(--prismatic)', fontWeight: 900, marginBottom: 5, textAlign: 'center', fontFamily:'Noto Sans JP' }}>WISPS</div>
+            <div style={{ fontSize: 9, color: 'var(--prismatic)', fontWeight: 900, marginBottom: 5, textAlign: 'center', fontFamily:'Noto Sans JP' }}>{WISP_ROUNDS.length > 0 ? 'WISPS' : 'UNLOCKS'}</div>
+
+            {/* 🔓 Set 19: ウィスプの代わりに、解除したチャンピオンを並べる */}
+            {WISP_ROUNDS.length === 0 && unlockedIds.map(uid => {
+              const c = CHAMPS.find(ch => ch.id === uid);
+              if (!c) return null;
+              return (
+                <div key={`ul_${uid}`} title={(typeof CHAMP_UNLOCKS !== 'undefined' && CHAMP_UNLOCKS[uid]) ? CHAMP_UNLOCKS[uid].text : ''}
+                  style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4, textAlign:'center', width:'100%' }}>
+                  <div style={{ width:44, height:44, borderRadius:8, overflow:'hidden', border:`2px solid ${COST_COLORS[c.cost] || '#c084fc'}`, boxShadow:'0 0 8px rgba(192,132,252,0.6)', flexShrink:0 }}>
+                    <img src={boardIcon(c.id)} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                  </div>
+                  <span style={{ fontSize:10, color:'#d8b4fe', fontWeight:900, lineHeight:1.2, fontFamily:'Noto Sans JP', wordBreak:'break-all', padding:'0 4px' }}>🔓 {c.jaName}</span>
+                </div>
+              );
+            })}
 
             {wisps.map((w, i) => (
               <div key={i} title={w.desc || ''} style={{
@@ -7538,12 +7706,16 @@ const handleAugmentPick = (aug, historyContext) => {
                         setGold(g => g - unit.cost); setShop(ns);
                         setBench(nb);
                       }}
-                      style={{ ...(isLandscapeMobile ? { flex:'1 1 0', minWidth:0, height:'auto', maxHeight:'100%', aspectRatio:'400/237' } : { height:'100%', aspectRatio:'400/237', flexShrink:0 }), borderRadius:4, background:champ?'var(--bg1)':'transparent', border:champ?`3px solid ${COST_COLORS[champ.cost]}`:'1px solid var(--border)', cursor:champ?'pointer':'default', position:'relative', overflow:'hidden', opacity:champ&&gold<champ.cost?0.4:1 }}>
+                      style={{ ...(isLandscapeMobile ? { flex:'1 1 0', minWidth:0, height:'auto', maxHeight:'100%', aspectRatio:'400/237' } : { height:'100%', aspectRatio:'400/237', flexShrink:0 }), borderRadius:4, background:champ?'var(--bg1)':'transparent', border:champ?`3px solid ${COST_COLORS[champ.cost]}`:'1px solid var(--border)', cursor:champ?'pointer':'default', position:'relative', overflow:'hidden', opacity:champ&&gold<champ.cost?0.4:1, boxShadow: champ && champ.unlockNew ? '0 0 14px #c084fc, inset 0 0 12px rgba(192,132,252,0.55)' : undefined }}>
                       {champ && (
                         <React.Fragment>
                           <img src={shopIcon(champ.id)} onError={(e)=>{ if(!e.target.dataset.fb){ e.target.dataset.fb='1'; e.target.src=champIcon(champ.id); } }} style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', objectPosition:'center center', pointerEvents:'none' }}/>
                           <div style={{ position:'absolute', inset:0, background:'linear-gradient(0deg, rgba(15,23,42,0.95) 0%, transparent 45%, rgba(15,23,42,0.7) 100%)' }}></div>
                           <div style={{ position:'absolute', top:0, left:'50%', transform:'translateX(-50%)', width:26, height:6, background:COST_COLORS[champ.cost], borderBottomLeftRadius:4, borderBottomRightRadius:4, border:'1px solid rgba(0,0,0,0.5)', borderTop:'none' }}></div>
+                          {/* 🔓 解除されたばかりのチャンピオン（右端に確定で並んだ枠） */}
+                          {champ.unlockNew && (
+                            <div style={{ position:'absolute', top:6, right:6, padding:'1px 6px', borderRadius:4, background:'linear-gradient(90deg,#7c3aed,#c084fc)', color:'white', fontSize:10, fontWeight:900, fontFamily:'Noto Sans JP', boxShadow:'0 0 6px rgba(192,132,252,0.8)', zIndex:2 }}>🔓 アンロック</div>
+                          )}
 <div style={{ position:'absolute', top:12, left:6, display:'flex', flexDirection:'column', gap:3 }}>
     {(() => {
       let displayTraits = [...champ.traits];
