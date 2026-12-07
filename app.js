@@ -179,6 +179,9 @@ async function fetchMyRecords(uid) {
    Firestore 側は該当コレクションに read/write を許可するルールが必要。 */
 /* 設定は sim-config.js（window.SIM_CONFIG）から読み込む。未定義でも下記の既定値で動作する。 */
 const SIM_CFG = (typeof window !== 'undefined' && window.SIM_CONFIG) ? window.SIM_CONFIG : {};
+// 🧊 3D表示をまるごと止める（sim-config.js の disable3D: true）。3Dモデルが揃うまでの一時停止用。
+//    盤面は2D固定・2D/3D切替ボタンを隠す・遭遇の3Dモデル表示もしない（アイコン表示）。
+const DISABLE_3D = !!SIM_CFG.disable3D;
 const SEED_STATS_CONFIG = Object.assign(
   { apiKey: 'AIzaSyDeg92vX9vqWODJ8TbufZv_-H2abGEDLfo', projectId: 'st-simulator', collection: 'sim_seed_stats' },
   SIM_CFG.firebase || {}
@@ -4541,6 +4544,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   //    まだ一度も切り替えていなければ既定は3D（sim-config.js の default2D: true で2D起動に戻せる）
   const BOARD_VIEW_KEY = 'tft_sim_board_view_v1';
   const [use3D, setUse3D] = useState(() => {
+    if (DISABLE_3D) return false;
     try {
       const saved = localStorage.getItem(BOARD_VIEW_KEY);
       if (saved === '3d') return true;
@@ -4550,6 +4554,7 @@ function App({ seed, onRestart, onNewGame, onHome = () => {}, keyBindings = DEFA
   });
   // 切替ボタンを押したときだけ保存する（一度も押していない人は sim-config.js の既定に従う）
   const toggleBoardView = () => setUse3D(v => {
+    if (DISABLE_3D) return false;
     const next = !v;
     try { localStorage.setItem(BOARD_VIEW_KEY, next ? '3d' : '2d'); } catch (e) {}
     return next;
@@ -6931,7 +6936,7 @@ const handleAugmentPick = (aug, historyContext) => {
                   </div>
                 </div>
 
-                {(!encModel3DFailed && typeof EncounterModel3D !== 'undefined' && encModelUrl) ? (
+                {(!DISABLE_3D && !encModel3DFailed && typeof EncounterModel3D !== 'undefined' && encModelUrl) ? (
                   <div style={{ marginTop: 6, filter: `drop-shadow(0 12px 30px ${encounter.color}55)` }}>
                     <EncounterModel3D
                       url={encModelUrl}
@@ -7094,12 +7099,14 @@ const handleAugmentPick = (aug, historyContext) => {
           )}
 
           {/* 🧊 3D関連（ティアリストの左に配置。盤面上に置くとオーバーレイに埋もれるため） */}
+          {!DISABLE_3D && (
           <button onClick={toggleBoardView} title="盤面 2D / 3D 切替（選んだ方が次回以降の既定になります）"
             style={{ background: use3D ? 'var(--gold)' : 'rgba(255,255,255,0.15)', border:'1px solid var(--border)', borderRadius:4,
               padding:'4px 8px', fontSize:isLandscapeMobile?14:10, color: use3D ? '#1a1400' : 'var(--text-main)',
               fontFamily:'Orbitron', fontWeight:900, cursor:'pointer' }}>
             {use3D ? '3D' : '2D'}
           </button>
+          )}
           {use3D && (
             <button onClick={() => setFreeView(v => !v)} title="ON=カメラを自由に動かせる / OFF=既定の視点に固定"
               style={{ background: freeView ? 'var(--blue)' : 'rgba(255,255,255,0.15)', border:'1px solid var(--border)', borderRadius:4,
